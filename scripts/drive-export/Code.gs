@@ -168,7 +168,7 @@ function probarEmailCliente_(forceLang) {
   if (forceLang) o.lang = forceLang;
   MailApp.sendEmail({
     to: NOTIFY_EMAIL,
-    subject: "[PRUEBA] " + emailTexts_(o).subject(plain_(o.orderCode, 40)),
+    subject: "[PRUEBA] " + customerEmailSubject_(o),
     htmlBody: customerEmailHtml_(o),
     name: "HezurAdar",
   });
@@ -528,7 +528,7 @@ function sendCustomerEmail_(o) {
   }
   MailApp.sendEmail({
     to: email,
-    subject: emailTexts_(o).subject(plain_(o.orderCode, 40)),
+    subject: customerEmailSubject_(o),
     htmlBody: customerEmailHtml_(o),
     name: "HezurAdar",
     replyTo: NOTIFY_EMAIL,
@@ -539,9 +539,27 @@ function sendCustomerEmail_(o) {
 // la web según el idioma elegido; los pedidos sin él son en español).
 const EMAIL_TEXTS = {
   es: {
-    subject: (code) => `Pedido ${code} recibido - HezurAdar`,
+    subjects: {
+      pendiente: (code) => `Pedido ${code} recibido - HezurAdar`,
+      confirmado: (code) => `Pedido ${code} confirmado - HezurAdar`,
+      enviado: (code) => `Pedido ${code} enviado - HezurAdar`,
+      entregado: (code) => `Pedido ${code} entregado - HezurAdar`,
+      cancelado: (code) => `Pedido ${code} cancelado - HezurAdar`,
+    },
     thanks: (name) => `¡Gracias por tu pedido, ${name}!`,
-    intro: "Hemos recibido tu pedido. Nos pondremos en contacto contigo en breve para confirmar la disponibilidad, el envío y los datos de pago. Aquí tienes el resumen:",
+    hello: (name) => `Hola, ${name}:`,
+    intros: {
+      pendiente: "Hemos recibido tu pedido. Nos pondremos en contacto contigo en breve para confirmar la disponibilidad, el envío y los datos de pago. Aquí tienes el resumen:",
+      confirmado: "Hemos confirmado tu pedido y recibido el pago. Lo estamos preparando y te avisaremos en cuanto salga. Aquí tienes el resumen:",
+      enviado: "¡Tu pedido ya va de camino! Aquí tienes el resumen:",
+      entregado: "Tu pedido figura como entregado. ¡Esperamos que lo disfrutes! Aquí tienes el resumen:",
+      cancelado: "Tu pedido ha sido cancelado. Si crees que es un error o tienes cualquier duda, responde a este correo. Este era el resumen:",
+    },
+    orderStatus: "Estado del pedido",
+    statusNames: { pendiente: "Pendiente", confirmado: "Confirmado", enviado: "Enviado", entregado: "Entregado", cancelado: "Cancelado" },
+    paid: "Pagado",
+    tracking: "Nº de seguimiento",
+    trackButton: "Seguir mi envío en Correos",
     orderNo: "Nº de pedido",
     date: "Fecha",
     payment: "Forma de pago",
@@ -562,9 +580,27 @@ const EMAIL_TEXTS = {
     payBizum: (tel) => `Realiza el Bizum al número ${tel}.`,
   },
   en: {
-    subject: (code) => `Order ${code} received - HezurAdar`,
+    subjects: {
+      pendiente: (code) => `Order ${code} received - HezurAdar`,
+      confirmado: (code) => `Order ${code} confirmed - HezurAdar`,
+      enviado: (code) => `Order ${code} shipped - HezurAdar`,
+      entregado: (code) => `Order ${code} delivered - HezurAdar`,
+      cancelado: (code) => `Order ${code} cancelled - HezurAdar`,
+    },
     thanks: (name) => `Thank you for your order, ${name}!`,
-    intro: "We've received your order. We'll be in touch shortly to confirm availability, shipping and payment details. Here's your summary:",
+    hello: (name) => `Hi ${name},`,
+    intros: {
+      pendiente: "We've received your order. We'll be in touch shortly to confirm availability, shipping and payment details. Here's your summary:",
+      confirmado: "We've confirmed your order and received your payment. We're getting it ready and will let you know as soon as it ships. Here's your summary:",
+      enviado: "Your order is on its way! Here's your summary:",
+      entregado: "Your order has been delivered. We hope you enjoy it! Here's your summary:",
+      cancelado: "Your order has been cancelled. If you think this is a mistake or have any questions, just reply to this email. This was your summary:",
+    },
+    orderStatus: "Order status",
+    statusNames: { pendiente: "Pending", confirmado: "Confirmed", enviado: "Shipped", entregado: "Delivered", cancelado: "Cancelled" },
+    paid: "Paid",
+    tracking: "Tracking no.",
+    trackButton: "Track my parcel with Correos",
     orderNo: "Order no.",
     date: "Date",
     payment: "Payment method",
@@ -615,6 +651,63 @@ function emailLang_(o) {
 }
 function emailTexts_(o) {
   return EMAIL_TEXTS[emailLang_(o)];
+}
+
+/* ---------------- Estado y seguimiento en el email al cliente ---------------- */
+
+// Los mismos estados que el desplegable del panel (admin.html, #o-status).
+const ORDER_STEPS = ["pendiente", "confirmado", "enviado", "entregado"];
+const CORREOS_TRACKING_URL = "https://www.correos.es/es/es/herramientas/localizador/envios/detalle?tracking-number=";
+const STATUS_COLORS = { done: "#2e7d32", current: "#245F96", todo: "#c5d0d8" };
+
+// Pedidos sin estado (los recién creados) o con uno desconocido cuentan como pendientes.
+function orderStatus_(o) {
+  const st = String((o && o.status) || "");
+  return st === "cancelado" || ORDER_STEPS.indexOf(st) !== -1 ? st : "pendiente";
+}
+
+function customerEmailSubject_(o) {
+  return emailTexts_(o).subjects[orderStatus_(o)](plain_(o.orderCode, 40));
+}
+
+// El número lo escribe el admin, pero va dentro de un enlace: solo letras, cifras y guiones.
+function trackingNumber_(o) {
+  const t = String((o && o.trackingNumber) || "").replace(/\s+/g, "").toUpperCase();
+  return /^[A-Z0-9-]{4,40}$/.test(t) ? t : "";
+}
+
+// Barra de progreso en tablas (lo único que respetan todos los clientes de correo):
+// pasos hechos en verde con ✓, el actual en azul y los siguientes en gris.
+// Cancelado no tiene pasos: va en un recuadro rojo.
+function statusBlockHtml_(o, T) {
+  const st = orderStatus_(o);
+  const box = "border-radius:10px;padding:14px 16px;margin-bottom:20px";
+  if (st === "cancelado") {
+    return `<div style="${box};border:1px solid #c0392b;background:#fdecea;color:#8a1f13;font-size:15px;font-weight:bold">✕ ${esc_(T.orderStatus)}: ${esc_(T.statusNames.cancelado)}</div>`;
+  }
+  const current = ORDER_STEPS.indexOf(st);
+  // El último paso, una vez alcanzado, se pinta como hecho (verde), no como "en curso".
+  const state = (i) => (i < current || (i === current && i === ORDER_STEPS.length - 1) ? "done" : i === current ? "current" : "todo");
+  const bars = ORDER_STEPS.map(
+    (s, i) => `<td style="width:25%;padding:0 2px"><div style="height:6px;border-radius:3px;background:${STATUS_COLORS[state(i)]};font-size:0;line-height:0">&nbsp;</div></td>`
+  ).join("");
+  const labels = ORDER_STEPS.map((s, i) => {
+    const k = state(i);
+    const mark = k === "done" ? "✓ " : k === "current" ? "● " : "";
+    const color = k === "todo" ? "#8a99a5" : STATUS_COLORS[k];
+    return `<td style="width:25%;padding:6px 2px 0;text-align:center;font-size:12px;color:${color};${k === "todo" ? "" : "font-weight:bold"}">${mark}${esc_(T.statusNames[s])}</td>`;
+  }).join("");
+  const tn = trackingNumber_(o);
+  const tracking = tn
+    ? `<div style="margin-top:14px;padding-top:12px;border-top:1px solid #dbe4ea;font-size:13px;color:#33424c">${esc_(T.tracking)}: <b>${esc_(tn)}</b>
+        <div style="margin-top:10px"><a href="${esc_(CORREOS_TRACKING_URL + encodeURIComponent(tn))}" style="display:inline-block;background:#245F96;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:10px 18px;border-radius:8px">🚚 ${esc_(T.trackButton)}</a></div></div>`
+    : "";
+  const color = state(current) === "done" ? STATUS_COLORS.done : STATUS_COLORS.current;
+  return `<div style="${box};border:1px solid #dbe4ea;background:#f5f7f9">
+      <div style="font-size:13px;color:#6c7d89;margin-bottom:10px">${esc_(T.orderStatus)}: <b style="color:${color};font-size:15px">${esc_(T.statusNames[st])}</b></div>
+      <table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>${bars}</tr><tr>${labels}</tr></table>
+      ${tracking}
+    </div>`;
 }
 
 // Traducciones de la web (assets/js/i18n-en.js): así los nombres de producto del email
@@ -738,7 +831,14 @@ function customerEmailHtml_(o) {
   const shipping = Number(o.shippingCost) || 0;
   const total = typeof o.total === "number" ? o.total : subtotal + shipping;
   const fee = paypalFee_(o);
-  const howTo = paymentHowTo_(o, T);
+  // Pago: instrucciones solo mientras está pendiente; después, "Pagado"; si se cancela, nada.
+  const status = orderStatus_(o);
+  const pending = status === "pendiente";
+  const cancelled = status === "cancelado";
+  const howTo = pending ? paymentHowTo_(o, T) : "";
+  const paymentValue =
+    esc_(paymentLabel_(o, T)) +
+    (pending ? "" : ` &nbsp;<span style="display:inline-block;background:#e6f4ea;color:#2e7d32;font-weight:bold;border-radius:10px;padding:1px 8px">✓ ${esc_(T.paid)}</span>`);
   const td = "padding:4px 0;color:#33424c;font-size:13px";
   const rows = items
     .map(
@@ -754,13 +854,14 @@ function customerEmailHtml_(o) {
   return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e1e8ed;border-radius:12px;overflow:hidden">
     <div style="background:#245F96;padding:22px 28px"><span style="color:#ffffff;font-size:20px;font-weight:bold;letter-spacing:.3px">HezurAdar</span></div>
     <div style="padding:28px">
-      <h2 style="margin:0 0 6px;color:#1c2b36;font-size:19px">${esc_(T.thanks(c.name || ""))}</h2>
-      <p style="margin:0 0 18px;color:#33424c;font-size:14px;line-height:1.5">${esc_(T.intro)}</p>
+      <h2 style="margin:0 0 6px;color:#1c2b36;font-size:19px">${esc_(pending ? T.thanks(c.name || "") : T.hello(c.name || ""))}</h2>
+      <p style="margin:0 0 18px;color:#33424c;font-size:14px;line-height:1.5">${esc_(T.intros[status])}</p>
+      ${statusBlockHtml_(o, T)}
       <div style="background:#f5f7f9;border-radius:10px;padding:14px 16px;margin-bottom:20px">
         <table style="width:100%;border-collapse:collapse;font-size:13px;color:#33424c">
           <tr><td style="padding:2px 0"><b>${esc_(T.orderNo)}</b></td><td style="padding:2px 0;text-align:right">${esc_(plain_(o.orderCode, 40))}</td></tr>
           <tr><td style="padding:2px 0"><b>${esc_(T.date)}</b></td><td style="padding:2px 0;text-align:right">${esc_(date_(o.createdAt))}</td></tr>
-          <tr><td style="padding:2px 0"><b>${esc_(T.payment)}</b></td><td style="padding:2px 0;text-align:right">${esc_(paymentLabel_(o, T))}</td></tr>
+          ${cancelled ? "" : `<tr><td style="padding:2px 0"><b>${esc_(T.payment)}</b></td><td style="padding:2px 0;text-align:right">${paymentValue}</td></tr>`}
         </table>
       </div>
       ${howTo ? `<div style="border:1px solid #245F96;background:#eaf2fb;border-radius:10px;padding:12px 16px;margin-bottom:20px;color:#1c2b36;font-size:13px;line-height:1.5"><b>${esc_(T.howToPay)}:</b> ${esc_(howTo)}</div>` : ""}

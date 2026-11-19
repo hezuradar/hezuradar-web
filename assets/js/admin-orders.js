@@ -1199,7 +1199,7 @@
             <button class="small-btn" id="label-${escapeAttr(o.docId)}" type="button" title="Imprimir etiqueta de envío" aria-label="Imprimir etiqueta del pedido ${codeAttr}"><span aria-hidden="true">🏷️</span> Etiqueta</button>
             <button class="small-btn" id="albaran-${escapeAttr(o.docId)}" type="button" title="Descargar albarán en PDF" aria-label="Descargar albarán del pedido ${codeAttr}"><span aria-hidden="true">📄</span> Albarán</button>
             ${c.phone ? `<button class="small-btn" id="wa-albaran-${escapeAttr(o.docId)}" type="button" title="Enviar el presupuesto/albarán por WhatsApp al cliente" aria-label="Enviar ${design ? "presupuesto" : "albarán"} del pedido ${codeAttr} por WhatsApp"><span aria-hidden="true">📲</span> ${design ? "Presupuesto" : "Albarán"} WhatsApp</button>` : ""}
-            ${c.email ? `<button class="small-btn" id="resend-email-${escapeAttr(o.docId)}" type="button" title="Reenviar el email de confirmación al cliente" aria-label="Reenviar email del pedido ${codeAttr}"><span aria-hidden="true">✉️</span> Reenviar email</button>` : ""}
+            ${c.email ? `<button class="small-btn" id="resend-email-${escapeAttr(o.docId)}" type="button" title="Enviar al cliente el email con el estado actual del pedido (y el seguimiento, si lo tiene)" aria-label="Reenviar email del pedido ${codeAttr}"><span aria-hidden="true">✉️</span> Reenviar email</button>` : ""}
             ${o.trackingNumber ? `<a class="small-btn" href="${escapeAttr(CORREOS_TRACKING_URL + encodeURIComponent(o.trackingNumber))}" target="_blank" rel="noopener" title="Ver seguimiento del envío en Correos" aria-label="Seguimiento del pedido ${codeAttr} en Correos (se abre en otra pestaña)"><span aria-hidden="true">🚚</span> Seguimiento</a>` : ""}
             <button class="small-btn" id="edit-${escapeAttr(o.docId)}" type="button" aria-label="Editar pedido ${codeAttr}"><span aria-hidden="true">✏️</span> Editar</button>
             <button class="small-btn danger" id="del-${escapeAttr(o.docId)}" type="button" aria-label="Borrar pedido ${codeAttr}"><span aria-hidden="true">🗑️</span> Borrar</button>
@@ -1544,7 +1544,7 @@ ${bodyHtml}
     try {
       const idToken = await firebase.auth().currentUser.getIdToken();
       await window.HA_DRIVE.resendCustomerEmail(docId, idToken);
-      alert(`Email de confirmación reenviado a ${c.email}.`);
+      alert(`Email con el estado del pedido enviado a ${c.email}.`);
     } catch (e) {
       alert("No se pudo enviar el email: " + ((e && (e.text || e.message)) || e));
     } finally {
